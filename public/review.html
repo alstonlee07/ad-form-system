@@ -1,0 +1,564 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8">
+  <title>維運審核面板</title>
+  <link rel="icon" href="https://cdn-icons-png.flaticon.com/512/3209/3209885.png">
+  <style>
+    body { font-family: "Microsoft JhengHei", sans-serif; margin: 0; background: #f6f8fa; display: flex; flex-direction: column; height: 100vh; }
+    
+    /* Header 樣式調整 */
+    header { background-color: #1f2937; color: white; padding: 10px 20px; display: flex; justify-content: space-between; align-items: center; height: 50px; }
+    .header-left { display: flex; align-items: center; gap: 20px; }
+    .header-right { display: flex; align-items: center; gap: 10px; }
+    
+    /* 搜尋欄樣式 */
+    .search-box { display: flex; align-items: center; background: #374151; padding: 5px 10px; border-radius: 6px; }
+    .search-box input { background: transparent; border: none; color: white; outline: none; width: 150px; font-size: 14px; }
+    .search-box input::placeholder { color: #9ca3af; }
+    .search-btn { background: #3b82f6; border: none; color: white; padding: 4px 8px; border-radius: 4px; cursor: pointer; font-size: 12px; margin-left: 5px; }
+    .search-btn:hover { background: #2563eb; }
+
+    .container { display: flex; height: calc(100vh - 70px); }
+    
+    #sidebar { width: 250px; background: #111827; color: #cbd5e1; overflow-y: auto; padding-top: 15px; }
+    .sidebar-title { padding: 10px 20px; font-size: 13px; font-weight: bold; color: #94a3b8; text-transform: uppercase; }
+    .submenu-toggle { width: 100%; border: none; background: none; padding: 12px 20px; text-align: left; color: #e5e7eb; cursor: pointer; }
+    .submenu { display: none; background: #1f2937; }
+    .submenu button { width: 100%; border: none; background: none; padding: 12px 26px; text-align: left; color: #cbd5e1; cursor: pointer; }
+    .submenu button:hover { background: #374151; }
+    .submenu button.active { background: #2563eb; color: white; }
+
+    main { flex: 1; padding: 25px; overflow: auto; }
+    table { width: 100%; border-collapse: collapse; background: white; box-shadow: 0 2px 5px rgba(0,0,0,0.08); }
+    th, td { border: 1px solid #e5e7eb; padding: 10px; text-align: center; font-size: 13px; }
+    th { background-color: #f1f5f9; position: sticky; top: 0; }
+    
+    .btn { padding: 4px 8px; border: none; border-radius: 4px; cursor: pointer; color: white; font-size: 12px; }
+    .btn-approve { background: #22c55e; }
+    .btn-reject { background: #ef4444; }
+    .btn-create { background: #3b82f6; }
+    .btn-history { background: #8b5cf6; margin-left: 5px; }
+    
+    .status-badge { padding: 2px 6px; border-radius: 4px; font-size: 11px; font-weight: bold; }
+
+    /* === Modal 樣式 === */
+    .modal-overlay {
+      display: none;
+      position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+      background: rgba(0, 0, 0, 0.5);
+      z-index: 1000;
+      justify-content: center; align-items: center;
+    }
+    .modal-overlay.show { display: flex; }
+
+    .timeline-card {
+      background: white; width: 500px; max-height: 80vh;
+      border-radius: 12px; padding: 25px;
+      display: flex; flex-direction: column;
+      box-shadow: 0 10px 25px rgba(0,0,0,0.2);
+    }
+
+    .timeline-header {
+      display: flex; justify-content: space-between; align-items: center;
+      border-bottom: 1px solid #eee; padding-bottom: 15px; margin-bottom: 15px;
+    }
+    .close-btn { font-size: 24px; cursor: pointer; color: #666; }
+
+    .timeline-body { overflow-y: auto; padding-right: 10px; }
+
+    /* === 直立式時間軸核心 CSS === */
+    .timeline-item {
+      position: relative; padding-left: 30px; padding-bottom: 25px; border-left: 2px solid #e5e7eb;
+    }
+    .timeline-item:last-child { border-left: 2px solid transparent; }
+
+    .timeline-dot {
+      position: absolute; left: -6px; top: 0;
+      width: 10px; height: 10px; border-radius: 50%;
+      background: #3b82f6; border: 2px solid white;
+      box-shadow: 0 0 0 2px #3b82f6;
+    }
+
+    .timeline-date { font-size: 12px; color: #6b7280; margin-bottom: 4px; }
+    .timeline-title { font-weight: bold; font-size: 15px; color: #1f2937; }
+    .timeline-desc { font-size: 13px; color: #4b5563; margin-top: 4px; background: #f9fafb; padding: 8px; border-radius: 6px; }
+    .timeline-operator { font-size: 12px; color: #9ca3af; margin-top: 4px; }
+  </style>
+</head>
+<body>
+
+<header>
+  <div class="header-left">
+    <div style="font-size:18px; font-weight:bold;">🛠️ 維運審核面板</div>
+    
+    <div class="search-box">
+      <input type="text" id="globalSearchInput" placeholder="輸入業代或姓名..." onkeyup="filterTable()">
+      <button class="search-btn" onclick="searchHistoryDirectly()">🔍 查詢歷程</button>
+    </div>
+  </div>
+
+  <div class="header-right">
+    <div id="currentUserDisplay" style="font-size:12px; color:#9ca3af; background:#374151; padding:4px 10px; border-radius:15px;">
+      載入中...
+    </div>
+    <button onclick="manualRefresh()" style="background:#4b5563; color:white; border:none; padding:6px 12px; border-radius:4px; cursor:pointer;">
+      🔄 刷新
+    </button>
+    <button onclick="logout()" style="background:#dc2626; color:white; border:none; padding:6px 12px; border-radius:4px; cursor:pointer;">
+      🚪 登出
+    </button>
+  </div>
+</header>
+
+<div class="container">
+  <aside id="sidebar">
+    <div class="sidebar-title">入職流程</div>
+    <button class="submenu-toggle" onclick="toggleMenu('joinMenu')">新進帳號管理 ▼</button>
+    <div class="submenu" id="joinMenu" style="display:block;">
+      <button onclick="loadData('create', 'pending', this)" class="active">待審核</button>
+      <button onclick="loadData('create', 'approved', this)">已核准 (待建立)</button>
+      <button onclick="loadData('create', 'completed', this)">已建立帳號</button>
+      <button onclick="loadData('create', 'rejected', this)">退回區</button>
+    </div>
+
+    <div class="sidebar-title">離職流程</div>
+    <button class="submenu-toggle" onclick="toggleMenu('leaveMenu')">離職帳號管理 ▼</button>
+    <div class="submenu" id="leaveMenu">
+      <button onclick="loadData('resign', 'pending', this)">離職待審核</button>
+      <button onclick="loadData('resign', 'approved', this)">離職已核准</button>
+      <button onclick="loadData('resign', 'completed', this)">已停用帳號</button>
+      <button onclick="loadData('resign', 'rejected', this)">離職退回</button>
+    </div>
+
+    <div class="sidebar-title">權限流程</div>
+    <button class="submenu-toggle" onclick="toggleMenu('permMenu')">權限申請管理 ▼</button>
+    <div class="submenu" id="permMenu">
+      <button onclick="loadData('permission', 'pending_it', this)">待 IT 處理</button>
+      <button onclick="loadData('permission', 'completed', this)">已結案</button>
+      <button onclick="loadData('permission', 'rejected', this)">已退回</button>
+    </div>
+    <div class="sidebar-title">系統監控</div>
+      <button class="submenu-toggle" onclick="loadLogs(this)">
+        📊 檢視稽核紀錄 (Audit Logs)
+      </button>
+  </aside>
+
+  <div id="historyModal" class="modal-overlay">
+    <div class="timeline-card">
+      <div class="timeline-header">
+        <h3 style="margin:0;">📜 帳號生命週期歷程</h3>
+        <span class="close-btn" onclick="closeHistory()">×</span>
+      </div>
+      <div class="timeline-body" id="timelineContent"></div>
+    </div>
+  </div>
+
+  <main>
+    <table id="dataTable">
+      <thead>
+        <tr id="tableHeader"></tr>
+      </thead>
+      <tbody id="tableBody"></tbody>
+    </table>
+  </main>
+</div>
+
+<script>
+const API_BASE = window.location.origin;
+let currentCategory = 'create'; 
+let currentStatus = 'pending';
+
+// 將使用者輸入轉為純文字，避免被當成 HTML 執行
+function esc(v) {
+  return String(v ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+}
+
+// 將權限申請內容整理成一行文字
+function permSummary(row) {
+  const list = v => Array.isArray(v) ? v.join("、") : "";
+  return [
+    ["網路", list(row.network_perms)], ["Email", list(row.email_perms)],
+    ["公用信箱", row.public_mailbox_reason], ["資料夾", list(row.folder_perms)],
+    ["軟體", row.other_software]
+  ].filter(([, v]) => v).map(([k, v]) => `${k}: ${v}`).join("；") || "無";
+}
+
+/* ================================
+   1. 系統初始化與身分驗證
+   ================================ */
+document.addEventListener("DOMContentLoaded", async () => {
+  try {
+    const res = await fetch(`${API_BASE}/api/me`);
+    const data = await res.json();
+
+    if (!data.loggedIn) {
+      alert("尚未登入，請重新登入");
+      window.location.href = "login.html";
+      return;
+    }
+    if (data.user.role !== 'ADMIN') {
+      window.location.href = "index.html";
+      return;
+    }
+    const displayText = `👤 ${data.user.display_name || data.user.username} (${data.user.role})`;
+    document.getElementById("currentUserDisplay").innerText = displayText;
+
+  } catch (e) {
+    console.error("Auth Error", e);
+    window.location.href = "login.html";
+  }
+});
+
+async function logout() {
+  if(!confirm("確定要登出系統嗎？")) return;
+  try {
+    await fetch(`${API_BASE}/api/logout`, { method: "POST" });
+    window.location.href = "login.html";
+  } catch (e) { alert("登出失敗"); }
+}
+
+/* ================================
+   2. 選單與資料載入
+   ================================ */
+function toggleMenu(id) {
+  const el = document.getElementById(id);
+  el.style.display = el.style.display === 'block' ? 'none' : 'block';
+}
+
+function setActiveButton(btn) {
+  document.querySelectorAll(".submenu button, .submenu-toggle").forEach(b => b.classList.remove("active"));
+  if(btn) btn.classList.add("active");
+}
+
+function manualRefresh() { 
+  if (currentCategory === 'logs') loadLogs();
+  else loadData(currentCategory, currentStatus); 
+}
+
+/* 🔥 [新功能] 全域搜尋：直接過濾表格內容 */
+function filterTable() {
+  const input = document.getElementById("globalSearchInput");
+  const filter = input.value.toUpperCase();
+  const table = document.getElementById("dataTable");
+  const tr = table.getElementsByTagName("tr");
+
+  // 從 1 開始跳過 Header
+  for (let i = 1; i < tr.length; i++) {
+    const tdCode = tr[i].getElementsByTagName("td")[1]; // 業代欄
+    const tdName = tr[i].getElementsByTagName("td")[2]; // 姓名欄
+    
+    // Log 模式下的欄位位置可能不同 (業代在 2, 姓名在 3)
+    const tdCodeLog = tr[i].getElementsByTagName("td")[2];
+    const tdNameLog = tr[i].getElementsByTagName("td")[3];
+
+    let txtValue = "";
+    if (tdCode && tdName) {
+        txtValue = tdCode.textContent + tdName.textContent;
+    } else if (tdCodeLog && tdNameLog) {
+        txtValue = tdCodeLog.textContent + tdNameLog.textContent;
+    }
+
+    if (txtValue.toUpperCase().indexOf(filter) > -1) {
+      tr[i].style.display = "";
+    } else {
+      tr[i].style.display = "none";
+    }
+  }
+}
+
+/* 🔥 [新功能] 搜尋欄旁的按鈕：直接開啟歷程 */
+function searchHistoryDirectly() {
+    const input = document.getElementById("globalSearchInput");
+    const code = input.value.trim();
+    if(!code) return alert("請先輸入業代");
+    viewHistory(code);
+}
+
+/* ================================
+   3. 載入資料 (Review Lists)
+   ================================ */
+async function loadData(category, status, btn) {
+  if(btn) setActiveButton(btn);
+  currentCategory = category;
+  currentStatus = status;
+
+  const tbody = document.getElementById("tableBody");
+  tbody.innerHTML = "<tr><td colspan='11'>載入中...</td></tr>";
+
+  try {
+    const res = await fetch(`${API_BASE}/api/review/list?category=${category}&status=${status}`);
+    const list = await res.json();
+    renderTable(list);
+  } catch (e) {
+    console.error(e);
+    tbody.innerHTML = "<tr><td colspan='11' style='color:red'>載入失敗</td></tr>";
+  }
+}
+
+async function loadLogs(btn) {
+  if(btn) setActiveButton(btn);
+  currentCategory = 'logs'; 
+  currentStatus = 'all';
+
+  const tbody = document.getElementById("tableBody");
+  tbody.innerHTML = "<tr><td colspan='10'>正在載入紀錄...</td></tr>";
+
+  try {
+    const res = await fetch(`${API_BASE}/api/audit-logs`);
+    const list = await res.json();
+    renderTable(list);
+  } catch (e) {
+    tbody.innerHTML = "<tr><td colspan='10' style='color:red'>載入失敗</td></tr>";
+  }
+}
+
+/* ================================
+   4. 渲染表格
+   ================================ */
+function renderTable(list) {
+  const thead = document.getElementById("tableHeader");
+  const tbody = document.getElementById("tableBody");
+  tbody.innerHTML = "";
+
+  // A. Log 模式 (現在也加上歷程按鈕了!)
+  if (currentCategory === 'logs') {
+    thead.innerHTML = `
+      <th>ID</th><th>動作類型</th><th>對象業代</th><th>對象姓名</th>
+      <th>執行者</th><th>詳細內容</th><th>執行時間</th><th>操作</th>
+    `;
+    if (!list.length) { tbody.innerHTML = `<tr><td colspan='8'>目前無紀錄</td></tr>`; return; }
+
+    list.forEach(row => {
+      const tr = document.createElement("tr");
+      let details = row.details;
+      try { details = JSON.stringify(JSON.parse(row.details), null, 2); } catch(e){}
+      
+      const historyBtn = `<button class="btn btn-history" data-code="${esc(row.salesCode)}" onclick="viewHistory(this.dataset.code)">📜 歷程</button>`;
+
+      tr.innerHTML = `
+        <td>${row.id}</td>
+        <td><span style="background:#e0f2fe; color:#0284c7; padding:2px 6px; border-radius:4px;">${esc(row.action_type)}</span></td>
+        <td>${esc(row.salesCode || '-')}</td>
+        <td>${esc(row.name || '-')}</td>
+        <td>${esc(row.operator)}</td>
+        <td style="text-align:left; font-family:monospace; font-size:11px;" title='${esc(details)}'>... (滑鼠移入查看)</td>
+        <td>${new Date(row.created_at).toLocaleString()}</td>
+        <td>${row.salesCode ? historyBtn : '-'}</td>
+      `;
+      tbody.appendChild(tr);
+    });
+    // 🔥 在這裡執行一次過濾，如果搜尋框已經有字的話
+    filterTable();
+    return;
+  }
+
+  // B. 新進/離職模式
+  let headerHTML = "";
+  if (currentCategory === 'create') {
+    headerHTML = `<th>ID</th><th>業代</th><th>姓名</th><th>公司</th><th>身分</th><th>生效日</th><th>OU路徑</th><th>狀態</th><th>申請時間</th><th>操作</th><th>錯誤</th>`;
+  } else if (currentCategory === 'permission') {
+    headerHTML = `<th>ID</th><th>業代</th><th>姓名</th><th>申請權限</th><th>原因</th><th>主管</th><th>主管意見</th><th>狀態</th><th>申請時間</th><th>操作</th>`;
+  } else {
+    headerHTML = `<th>ID</th><th>業代</th><th>姓名</th><th>離職日</th><th>原因</th><th>AD路徑</th><th>狀態</th><th>申請時間</th><th>操作</th><th>錯誤</th>`;
+  }
+  thead.innerHTML = headerHTML;
+
+  if (!list.length) { tbody.innerHTML = `<tr><td colspan='11'>無資料 (Status: ${currentStatus})</td></tr>`; return; }
+
+  list.forEach(row => {
+    let actions = "-";
+    const createdTime = new Date(row.createdAt).toLocaleString();
+    const effectiveDate = row.effectiveDate ? row.effectiveDate.split("T")[0] : "-";
+    const resignDate = row.resignDate ? row.resignDate.split("T")[0] : "-";
+    
+    // 定義歷程按鈕
+    const historyBtn = `<button class="btn btn-history" data-code="${esc(row.salesCode)}" onclick="viewHistory(this.dataset.code)">📜 歷程</button>`;
+
+    // 按鈕邏輯
+    if (currentStatus === 'pending') {
+      actions = `
+        <button class="btn btn-approve" onclick="reviewAction('${row.id}', 'approve')">核准</button>
+        <button class="btn btn-reject" onclick="reviewAction('${row.id}', 'reject')">退回</button>
+        ${historyBtn}
+      `;
+    } 
+    else if (currentStatus === 'approved' && currentCategory === 'create') {
+      actions = `<button class="btn btn-create" onclick="executeAction('${row.id}', 'create')">建立帳號</button> ${historyBtn}`;
+    } 
+    else if (currentStatus === 'approved' && currentCategory === 'resign') {
+      actions = `<button class="btn btn-reject" onclick="executeAction('${row.id}', 'disable')">停用帳號</button> ${historyBtn}`;
+    } 
+    else if (currentStatus === 'pending_it') {
+      actions = `
+        <button class="btn btn-approve" onclick="processPermission(${row.id}, 'complete')">已開通，結案</button>
+        <button class="btn btn-reject" onclick="processPermission(${row.id}, 'reject')">退回</button>
+        ${historyBtn}
+      `;
+    }
+    else {
+      // 其他狀態 (Rejected, Completed)
+      actions = `${historyBtn}`;
+    }
+
+    const tr = document.createElement("tr");
+    if (currentCategory === 'create') {
+      tr.innerHTML = `
+        <td>${row.id}</td><td>${esc(row.salesCode)}</td><td>${esc(row.name)}</td><td>${esc(row.company)}</td>
+        <td style="color:blue;font-weight:bold">${esc(row.system_role||'USER')}</td>
+        <td>${effectiveDate}</td>
+        <td style="font-size:11px;text-align:left;">${esc(row.ouPath)}</td>
+        <td><span class="status-badge" style="background:${getStatusColor(row.status)}">${row.status}</span></td>
+        <td>${createdTime}</td>
+        <td>${actions}</td>
+        <td style="color:red;font-size:11px;">${esc(row.errorMsg)}</td>
+      `;
+    } else if (currentCategory === 'permission') {
+      tr.innerHTML = `
+        <td>${row.id}</td><td>${esc(row.salesCode)}</td><td>${esc(row.name)}</td>
+        <td style="text-align:left;">${esc(permSummary(row))}</td><td>${esc(row.folder_reason)}</td>
+        <td>${esc(row.supervisor_code)}</td><td>${esc(row.manager_comment)}</td>
+        <td><span class="status-badge" style="background:${getStatusColor(row.status)}">${esc(row.status)}</span></td>
+        <td>${createdTime}</td>
+        <td>${actions}</td>
+      `;
+    } else {
+      tr.innerHTML = `
+        <td>${row.id}</td><td>${esc(row.salesCode)}</td><td>${esc(row.name)}</td>
+        <td>${resignDate}</td><td>${esc(row.resignReason)}</td>
+        <td style="font-size:11px;text-align:left;">${esc(row.userDN)}</td>
+        <td><span class="status-badge" style="background:${getStatusColor(row.status)}">${row.status}</span></td>
+        <td>${createdTime}</td>
+        <td>${actions}</td>
+        <td style="color:red;font-size:11px;">${esc(row.errorMsg)}</td>
+      `;
+    }
+    tbody.appendChild(tr);
+  });
+  
+  // 🔥 確保切換分頁時，如果搜尋框有字，會自動過濾
+  filterTable();
+}
+
+function getStatusColor(status) {
+  if(status === 'Pending') return '#fef3c7';
+  if(status === 'Approved') return '#d1fae5';
+  if(status === 'Completed') return '#dbeafe';
+  if(status === 'Rejected') return '#fee2e2';
+  return '#f3f4f6';
+}
+
+/* ================================
+   5. 審核與執行邏輯
+   ================================ */
+async function reviewAction(id, action) {
+  if (action === 'reject' && !confirm("確認退回此申請？")) return;
+  const reason = action === 'reject' ? prompt("請輸入退回原因：") : null;
+  if (action === 'reject' && !reason) return; 
+
+  try {
+    const res = await fetch(`${API_BASE}/api/updateStatus`, {
+      method: "POST", headers:{"Content-Type":"application/json"},
+      body: JSON.stringify({ id, action, reason, category: currentCategory })
+    });
+    if (!res.ok) alert("失敗: " + (await res.json()).message);
+    manualRefresh();
+  } catch(e) { alert("操作失敗"); }
+}
+
+// 權限申請：IT 於各系統設定完成後結案，或退回
+async function processPermission(id, action) {
+  const comment = prompt(action === 'complete' ? "確認權限已設定完成？(可選填備註)" : "請輸入退回原因(必填)：");
+  if (comment === null) return;
+  if (action === 'reject' && !comment) return alert("退回必須填寫原因！");
+
+  try {
+    const res = await fetch(`${API_BASE}/api/permissions/process`, {
+      method: "POST", headers:{"Content-Type":"application/json"},
+      body: JSON.stringify({ id, action, comment })
+    });
+    if (!res.ok) alert("失敗: " + (await res.json()).message);
+    manualRefresh();
+  } catch(e) { alert("操作失敗"); }
+}
+
+async function executeAction(id, type) {
+  if (!confirm("確認執行此操作 (將連線 AD)？")) return;
+  const tbody = document.getElementById("tableBody");
+  tbody.innerHTML = "<tr><td colspan='11'>🔄 正在執行 Python 腳本，請稍候...</td></tr>";
+
+  const endpoint = type === 'create' ? `/api/createADUser/${id}` : `/api/resign/disable/${id}`;
+  
+  try {
+    const res = await fetch(API_BASE + endpoint, { method: "POST" });
+    const data = await res.json();
+    if(res.ok) alert("成功: " + data.message);
+    else alert("失敗: " + (data.message || "未知錯誤"));
+    manualRefresh();
+  } catch(e) {
+    alert("連線錯誤");
+    manualRefresh();
+  }
+}
+
+/* ================================
+   6. 📜 稽核軌跡視覺化邏輯
+   ================================ */
+async function viewHistory(salesCode) {
+  const modal = document.getElementById("historyModal");
+  const container = document.getElementById("timelineContent");
+  
+  container.innerHTML = "<div style='text-align:center; padding:20px;'>載入中...</div>";
+  modal.classList.add("show");
+
+  try {
+    const res = await fetch(`${API_BASE}/api/audit-logs/${salesCode}`);
+    const logs = await res.json();
+
+    if (logs.length === 0) {
+      container.innerHTML = "<div style='text-align:center; color:#888;'>此帳號尚無稽核紀錄</div>";
+      return;
+    }
+
+    let html = "";
+    logs.forEach(log => {
+      let detailsText = "";
+      try {
+        const d = JSON.parse(log.details);
+        detailsText = Object.entries(d).map(([k, v]) => `${k}: ${v}`).join(", ");
+      } catch (e) { detailsText = log.details; }
+
+      let color = "#3b82f6";
+      if(log.action_type.includes("建立")) color = "#10b981";
+      if(log.action_type.includes("停用")) color = "#ef4444";
+
+      html += `
+        <div class="timeline-item">
+          <div class="timeline-dot" style="background:${color}; box-shadow: 0 0 0 2px ${color};"></div>
+          <div class="timeline-date">${new Date(log.created_at).toLocaleString()}</div>
+          <div class="timeline-title">${esc(log.action_type)}</div>
+          <div class="timeline-operator">執行者: ${esc(log.operator)}</div>
+          ${detailsText ? `<div class="timeline-desc">${esc(detailsText)}</div>` : ''}
+        </div>
+      `;
+    });
+    container.innerHTML = html;
+  } catch (e) {
+    console.error(e);
+    container.innerHTML = "<div style='color:red;'>載入失敗</div>";
+  }
+}
+
+function closeHistory() {
+  document.getElementById("historyModal").classList.remove("show");
+}
+
+document.getElementById("historyModal").addEventListener("click", (e) => {
+  if (e.target.id === "historyModal") closeHistory();
+});
+
+// 初始化
+loadData('create', 'pending', document.querySelector("#joinMenu button"));
+</script>
+</body>
+</html>

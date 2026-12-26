@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8">
+  <title>系統登入 - AD 帳號管理</title>
+  <style>
+    body {
+      margin: 0;
+      height: 100vh;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      background-color: #f3f4f6;
+      font-family: "Microsoft JhengHei", sans-serif;
+    }
+    .login-container {
+      background: white;
+      padding: 40px;
+      border-radius: 12px;
+      box-shadow: 0 4px 15px rgba(0,0,0,0.1);
+      width: 100%;
+      max-width: 320px;
+      text-align: center;
+    }
+    .login-container h2 {
+      margin-top: 0;
+      color: #1f2937;
+      margin-bottom: 20px;
+    }
+    .form-group {
+      margin-bottom: 15px;
+      text-align: left;
+    }
+    label {
+      display: block;
+      margin-bottom: 5px;
+      font-size: 14px;
+      color: #666;
+    }
+    input {
+      width: 100%;
+      padding: 10px;
+      border: 1px solid #ddd;
+      border-radius: 6px;
+      box-sizing: border-box; /* 重要 */
+    }
+    button {
+      width: 100%;
+      padding: 12px;
+      background-color: #2563eb;
+      color: white;
+      border: none;
+      border-radius: 6px;
+      font-size: 16px;
+      cursor: pointer;
+      margin-top: 10px;
+    }
+    button:hover {
+      background-color: #1d4ed8;
+    }
+    .error-msg {
+      color: #ef4444;
+      font-size: 13px;
+      margin-top: 10px;
+      display: none;
+    }
+  </style>
+</head>
+<body>
+
+<div class="login-container">
+  <h2>🔐 系統登入</h2>
+  
+  <div class="form-group">
+    <label>帳號</label>
+    <input type="text" id="username" placeholder="請輸入帳號" autofocus autocomplete="off">
+  </div>
+
+  <div class="form-group">
+    <label>密碼</label>
+    <input type="password" id="password" placeholder="請輸入密碼">
+  </div>
+
+  <button onclick="doLogin()">登入系統</button>
+  <div id="errorMsg" class="error-msg"></div>
+
+</div>
+
+<script>
+  // 支援按 Enter 登入
+  document.addEventListener("keydown", (e) => {
+    if(e.key === "Enter") doLogin();
+  });
+
+  async function doLogin() {
+    const username = document.getElementById("username").value.trim();
+    const password = document.getElementById("password").value.trim();
+    const errorEl = document.getElementById("errorMsg");
+
+    if(!username || !password) {
+      errorEl.textContent = "請輸入帳號與密碼";
+      errorEl.style.display = "block";
+      return;
+    }
+
+    try {
+      // 呼叫後端登入 API
+      const res = await fetch(`${window.location.origin}/api/login`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ username, password })
+      });
+      
+      const data = await res.json();
+
+      if (data.success) {
+        // 登入成功，根據角色導向不同頁面
+        if (data.user.role === 'ADMIN') {
+          // IT 管理員直接去後台
+          window.location.href = "review.html";
+        } else {
+          // 其他人 (HR, 員工, 主管) 去前台
+          window.location.href = "index.html";
+        }
+      } else {
+        errorEl.textContent = data.message || "登入失敗";
+        errorEl.style.display = "block";
+      }
+    } catch (err) {
+      console.error(err);
+      errorEl.textContent = "無法連線至伺服器";
+      errorEl.style.display = "block";
+    }
+  }
+</script>
+
+</body>
+</html>

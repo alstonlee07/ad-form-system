@@ -1,0 +1,441 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8">
+  <title>AD 帳號申請系統</title>
+  <link rel="icon" href="https://cdn-icons-png.flaticon.com/512/1828/1828649.png">
+
+  <style>
+    /* =========================================
+       1. 基礎佈局
+       ========================================= */
+    body {
+      font-family: "Microsoft JhengHei", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      margin: 0;
+      background: #f6f8fa; /* 淺灰背景 */
+      display: flex;
+      flex-direction: column;
+      height: 100vh;
+      overflow: hidden;
+    }
+
+    /* 頂部 Header */
+    header {
+      background-color: #1f2937; /* 深灰藍 */
+      color: white;
+      padding: 15px 25px;
+      font-size: 20px;
+      font-weight: bold;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.2);
+      z-index: 10;
+    }
+    header img {
+      width: 32px;
+      height: 32px;
+    }
+    
+    /* 歡迎訊息樣式 */
+    #welcomeMsg {
+      font-size: 14px; 
+      margin-left: 10px; 
+      color: #9ca3af; 
+      font-weight: normal;
+    }
+
+    /* 主容器 */
+    .container {
+      display: flex;
+      height: calc(100vh - 60px); /* 扣掉 Header 高度 */
+      overflow: hidden;
+    }
+
+    /* =========================================
+       2. 左側邊欄 (Sidebar) - 內容由 JS 動態產生
+       ========================================= */
+    #sidebar {
+      width: 260px;
+      background: #111827; /* 深色背景 */
+      color: #cbd5e1;
+      display: flex;
+      flex-direction: column;
+      padding-top: 20px;
+      flex-shrink: 0;
+      box-shadow: 2px 0 10px rgba(0,0,0,0.1);
+    }
+
+    .sidebar-section {
+      margin-bottom: 20px;
+    }
+
+    .sidebar-title {
+      padding: 10px 24px;
+      font-size: 12px;
+      font-weight: bold;
+      color: #6b7280; /* 標題淡色 */
+      text-transform: uppercase;
+      letter-spacing: 1px;
+    }
+
+    /* 側邊欄按鈕 */
+    .menu-btn {
+      width: 100%;
+      border: none;
+      background: transparent;
+      padding: 14px 24px;
+      text-align: left;
+      font-size: 15px;
+      color: #e5e7eb;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      transition: all 0.2s;
+      border-left: 4px solid transparent; /* 左側藍條預留 */
+    }
+
+    .menu-btn:hover {
+      background: #1f2937;
+      color: #fff;
+    }
+
+    .menu-btn.active {
+      background: #1f2937;
+      color: #60a5fa; /* 亮藍色文字 */
+      border-left-color: #3b82f6; /* 左側亮藍條 */
+    }
+
+    .menu-btn img {
+      width: 20px;
+      height: 20px;
+      opacity: 0.8;
+      filter: invert(1); /* 讓黑色 icon 變白 */
+    }
+
+    /* =========================================
+       3. 右側主內容區 (Main)
+       ========================================= */
+    main {
+      flex: 1;
+      padding: 30px 40px;
+      overflow-y: auto;
+      background: #f6f8fa;
+    }
+
+    .page {
+      display: none; /* 預設隱藏 */
+      max-width: 600px; /* 表單寬度限制 */
+      margin: 0 auto;
+      animation: fadeIn 0.3s ease;
+    }
+
+    .page.active {
+      display: block;
+    }
+
+    @keyframes fadeIn {
+      from { opacity: 0; transform: translateY(5px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    /* 卡片風格 */
+    .card {
+      background: #ffffff;
+      border-radius: 12px;
+      padding: 30px;
+      box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1);
+      border: 1px solid #e5e7eb;
+    }
+
+    h2 {
+      margin-top: 0;
+      margin-bottom: 24px;
+      font-size: 22px;
+      color: #111827;
+      border-left: 5px solid #3b82f6;
+      padding-left: 12px;
+      font-weight: 700;
+    }
+
+    /* =========================================
+       4. 表單元件樣式
+       ========================================= */
+    .form-row { margin-bottom: 20px; }
+
+    label {
+      display: block;
+      font-size: 14px;
+      margin-bottom: 6px;
+      color: #374151;
+      font-weight: 600;
+    }
+
+    input[type="text"],
+    input[type="date"],
+    select,
+    textarea {
+      width: 100%;
+      padding: 10px 12px;
+      border-radius: 6px;
+      border: 1px solid #d1d5db;
+      font-size: 15px;
+      box-sizing: border-box;
+      background: #fff;
+      color: #1f2937;
+    }
+
+    input:focus, select:focus, textarea:focus {
+      border-color: #3b82f6;
+      outline: none;
+      box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.2);
+    }
+
+    select.locked {
+      background: #f3f4f6;
+      color: #9ca3af;
+      cursor: not-allowed;
+    }
+
+    .hint {
+      font-size: 13px;
+      color: #6b7280;
+      margin-top: 6px;
+    }
+
+    .btn-primary {
+      width: 100%;
+      padding: 12px;
+      border: none;
+      border-radius: 8px;
+      background: #2563eb;
+      color: #fff;
+      font-size: 16px;
+      font-weight: 600;
+      cursor: pointer;
+      margin-top: 10px;
+    }
+    .btn-primary:hover { background: #1d4ed8; }
+
+    /* Loading */
+    .loading {
+      width: 24px;
+      height: 24px;
+      border-radius: 50%;
+      border: 3px solid #e5e7eb;
+      border-top-color: #3b82f6;
+      animation: spin 1s linear infinite;
+      margin: 10px auto;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    .hidden { display: none; }
+
+    /* 狀態標籤 */
+    .status-record {
+      border: 1px solid #e5e7eb;
+      background: #f9fafb;
+      border-radius: 8px;
+      padding: 16px;
+      margin-bottom: 12px;
+    }
+    .status-chip {
+      display: inline-block;
+      padding: 4px 10px;
+      border-radius: 99px;
+      font-size: 12px;
+      font-weight: bold;
+      margin-bottom: 8px;
+    }
+    .status-待審核 { background: #fff7ed; color: #c2410c; }
+    .status-已核准 { background: #f0fdf4; color: #15803d; }
+    .status-已建立帳號 { background: #eff6ff; color: #1d4ed8; }
+    .status-退回 { background: #fef2f2; color: #b91c1c; }
+    .status-離職待審核 { background: #fff7ed; color: #c2410c; }
+    .status-已停用帳號 { background: #f3f4f6; color: #374151; }
+    .status-主管退回 { background: #fef2f2; color: #b91c1c; }
+    .status-待主管簽核 { background: #fffbeb; color: #b45309; }
+
+    .status-empty { text-align: center; color: #6b7280; padding: 20px; }
+
+  </style>
+</head>
+
+<body>
+
+<header>
+  <div style="display:flex; align-items:center; gap:12px;">
+    <img src="https://cdn-icons-png.flaticon.com/512/1828/1828649.png" alt="icon">
+    AD 帳號申請系統 <span id="welcomeMsg"></span>
+  </div>
+</header>
+
+<div class="container">
+  <aside id="sidebar"></aside>
+
+  <main>
+    <div id="formPage" class="page">
+      <div class="card">
+        <h2>新進人員 AD 帳號申請</h2>
+        <form id="adForm">
+          <div class="form-row">
+            <label>業代（必填）</label>
+            <input type="text" id="salesCode" required placeholder="例如：ZZ0001 / Z00001" autocomplete="off">
+          </div>
+          <div class="form-row">
+            <label>姓名（必填）</label>
+            <input type="text" id="name" required autocomplete="off">
+          </div>
+          <div class="form-row">
+            <label>公司（必填）</label>
+            <select id="company" required>
+              <option value="">請選擇</option><option value="GIC">GIC</option><option value="LAW">LAW</option>
+            </select>
+          </div>
+          <div class="form-row" style="background:#f0f9ff; padding:10px; border-radius:6px; border:1px solid #bae6fd;">
+            <label style="color:#0369a1;">系統身分（必填）</label>
+            <select id="systemRole" required>
+              <option value="USER">一般員工 (僅申請權限)</option>
+              <option value="MANAGER">單位主管 (具備簽核權限)</option>
+              <option value="HR">人資 (具備入離職權限)</option>
+            </select>
+          </div>
+          <div class="form-row">
+            <label style="color:#b45309;">預計生效日期（必填）</label>
+            <input type="date" id="effectiveDate" required>
+            <div style="font-size:12px; color:#666; margin-top:4px;">帳號將以此日期作為建立紀錄。</div>
+          </div>
+
+          <div class="form-row"><label>是否開通信箱</label><select id="mailbox" required class="locked" disabled><option value="">請選擇</option><option value="是">是</option><option value="否">否</option></select></div>
+          <div class="form-row"><label>組織分類</label><select id="orgCategory" required disabled></select></div>
+          <div class="form-row"><label>處室</label><select id="division" disabled></select></div>
+          <div class="form-row"><label>部門</label><select id="department" disabled></select></div>
+          <div class="form-row"><label>科室</label><select id="section" disabled></select></div>
+          <div class="form-row"><label>主管業代</label><input type="text" id="supervisorCode" required placeholder="若無請填none"></div>
+          <div class="form-row"><label>主管姓名</label><input type="text" id="supervisorName" required></div>
+
+          <div id="formLoading" class="loading hidden"></div>
+          <button type="submit" class="btn-primary">送出申請</button>
+        </form>
+      </div>
+    </div>
+
+    <div id="statusPage" class="page">
+      <div class="card" style="margin-bottom: 20px;">
+        <h2>👶 新進帳號申請進度查詢</h2>
+        <div class="form-row">
+          <label>輸入業代 (查詢新進)</label>
+          <input type="text" id="queryCodeCreate" placeholder="例如：ZZ0001">
+        </div>
+        <button type="button" class="btn-primary" onclick="queryStatus('create')">查詢新進進度</button>
+        <div id="statusResultCreate" style="margin-top:15px;"></div>
+      </div>
+
+      <div class="card">
+        <h2>👋 離職帳號處理進度查詢</h2>
+        <div class="form-row">
+          <label>輸入業代 (查詢離職)</label>
+          <input type="text" id="queryCodeResign" placeholder="例如：ZZ0001">
+        </div>
+        <button type="button" class="btn-primary" style="background-color: #d97706;" onclick="queryStatus('resign')">查詢離職進度</button>
+        <div id="statusResultResign" style="margin-top:15px;"></div>
+      </div>
+    </div>
+
+    <div id="resignPage" class="page">
+      <div class="card">
+        <h2>離職帳號停用</h2>
+        <form id="resignForm">
+          <div class="form-row"><label>業代</label><input type="text" id="resignSalesCode" required autocomplete="off"></div>
+          <div class="form-row"><label>姓名</label><input type="text" id="resignName" required autocomplete="off"></div>
+          <div class="form-row"><label>離職日期</label><input type="date" id="resignDate" required></div>
+          <div class="form-row"><label>離職原因</label><input type="text" id="resignReason" autocomplete="off"></div>
+          <div id="resignLoading" class="loading hidden"></div>
+          <button type="submit" class="btn-primary" style="background-color:#d97706;">送出停用申請</button>
+        </form>
+      </div>
+    </div>
+
+    <div id="permPage" class="page">
+      <div class="card">
+        <h2>資訊系統權限申請</h2>
+        <form id="permForm">
+          <div class="form-row"><label>申請人業代</label><input type="text" id="permSalesCode" required></div>
+          <div class="form-row"><label>姓名</label><input type="text" id="permName" required></div>
+          <div class="form-row" style="background:#f0fdf4; padding:10px; border:1px solid #bbf7d0;">
+            <label style="color:#15803d;">直屬主管業代 (必填)</label>
+            <input type="text" id="permSupervisor" required placeholder="例如 ZZ0002">
+          </div>
+
+          <div class="form-row">
+              <label>網路權限 (Network)</label>
+              <label><input type="checkbox" name="network" value="Internet"> 外網權限</label>
+              <label><input type="checkbox" name="network" value="VPN"> VPN 連線</label>
+          </div>
+
+          <div class="form-row">
+              <label>Email 權限</label>
+              <label><input type="checkbox" name="email" value="External"> 外寄權限</label>
+          </div>
+          
+          <div class="form-row">
+            <label>公用信箱申請 (若無免填)</label>
+            <input type="text" id="publicMailTarget" placeholder="申請開啟之公用信箱">
+          </div>
+
+          <div class="form-row">
+              <label>資料夾權限 (Folder)</label>
+              <label><input type="checkbox" name="folder" value="SalesPublic"> 業務公用區</label>
+              <label><input type="checkbox" name="folder" value="DeptShare"> 部門分享區</label>
+          </div>
+
+          <div class="form-row">
+            <label>其他資料夾需求</label>
+            <input type="text" id="otherFolder">
+          </div>
+
+          <div class="form-row">
+            <label>其他軟體需求</label>
+            <input type="text" id="otherSoftware">
+          </div>
+
+          <div class="form-row"><label>申請原因</label><textarea id="permReason" rows="3" required></textarea></div>
+          <button type="submit" class="btn-primary">送出權限申請</button>
+        </form>
+      </div>
+    </div>
+
+    <div id="managerPage" class="page">
+      <div class="card">
+        <h2>待簽核文件</h2>
+        <div id="managerList">載入中...</div>
+      </div>
+    </div>
+    
+    <div id="passwordPage" class="page">
+      <div class="card" style="max-width: 500px; margin: 0 auto;">
+        <h2>🔐 修改個人密碼</h2>
+        <form id="passwordForm">
+          <div class="form-row">
+            <label>目前舊密碼</label>
+            <input type="password" id="oldPass" required placeholder="請輸入現在的密碼">
+          </div>
+          <div class="form-row">
+            <label>設定新密碼</label>
+            <input type="password" id="newPass" required placeholder="請輸入新密碼">
+          </div>
+          <div class="form-row">
+            <label>確認新密碼</label>
+            <input type="password" id="confirmPass" required placeholder="請再次輸入新密碼">
+          </div>
+          <button type="submit" class="btn-primary" style="background-color: #4b5563;">確認修改</button>
+        </form>
+      </div>
+    </div>
+  </main>
+</div>
+
+<script src="app.js"></script>
+
+</body>
+</html>
