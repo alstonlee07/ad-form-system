@@ -52,6 +52,37 @@ function isValidSalesCode(code) {
   return typeof code === "string" && SALES_CODE_RE.test(code);
 }
 
+// 業代比對不分大小寫 (與資料庫、AD 一致)
+function sameCode(a, b) {
+  return String(a || "").trim().toUpperCase() === String(b || "").trim().toUpperCase();
+}
+
+// 核對權限申請的簽核主管，回傳錯誤訊息 (空字串代表通過)
+// 1. 不可指定自己
+// 2. 建檔主管仍可簽核時，必須由該主管簽核
+// 3. 建檔主管不存在或已離職時，可改由其他具簽核權限的主管處理
+function checkSupervisor(salesCode, supervisorCode, callback) {
+  if (sameCode(salesCode, supervisorCode)) return callback(null, "不可指定自己為簽核主管");
+
+  db.query(`
+    SELECT c.supervisorCode,
+      EXISTS (SELECT 1 FROM web_users w WHERE w.username = c.supervisorCode AND w.role IN ('MANAGER', 'ADMIN')) AS recordedActive,
+      EXISTS (SELECT 1 FROM web_users w WHERE w.username = ? AND w.role IN ('MANAGER', 'ADMIN')) AS chosenActive
+    FROM request_create c
+    WHERE c.salesCode = ? AND c.status = 'Completed'
+    ORDER BY c.id DESC LIMIT 1
+  `, [supervisorCode, salesCode], (err, rows) => {
+    if (err) return callback(err);
+    if (rows.length === 0) return callback(null, "找不到申請人帳號或尚未建檔");
+
+    const { supervisorCode: recorded, recordedActive, chosenActive } = rows[0];
+    if (recordedActive && !sameCode(recorded, salesCode) && !sameCode(recorded, supervisorCode)) {
+      return callback(null, "主管業代與建檔資料不符");
+    }
+    callback(null, chosenActive ? "" : "指定的主管沒有簽核權限");
+  });
+}
+
 // 收集 Python 輸出 (含 stderr)；找不到 Python 時也不會讓伺服器當機
 function collectOutput(python, append) {
   python.stdout.setEncoding("utf8");
@@ -204,6 +235,9 @@ app.post("/api/submit", requireRole('HR'), (req, res) => {
   if (!isValidSalesCode(salesCode)) {
     return res.status(400).json({message: "業代格式錯誤：只能是 2~20 碼英文與數字"});
   }
+  if (sameCode(salesCode, supervisorCode)) {
+    return res.status(400).json({message: "主管不可為申請人本人"});
+  }
   // 不可透過申請單取得 ADMIN 權限
   if (systemRole && !['USER', 'MANAGER', 'HR'].includes(systemRole)) {
     return res.status(400).json({message: "不允許的系統身分"});
@@ -237,13 +271,13 @@ app.post("/api/submit", requireRole('HR'), (req, res) => {
     const sql = `
       INSERT INTO request_create 
       (salesCode, name, company, system_role, mailbox, orgCategory, division, department, section,
-       supervisorCode, supervisorName, levelCond, ouPath, effectiveDate, status, submitter)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Pending', ?)
+       supervisorCode, supervisorName, levelCond, ouPath, effectiveDate, status, submitter, submitterCode)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Pending', ?, ?)
     `;
     const values = [
       salesCode, name, company, systemRole || 'USER', mailbox, 
       orgCategory, division || '', department || '', section || '', 
-      supervisorCode, supervisorName, levelCond, ouPath, effectiveDate, submitter
+      supervisorCode, supervisorName, levelCond, ouPath, effectiveDate, submitter, req.session.user.username
     ];
 
     db.query(sql, values, (err) => {
@@ -265,12 +299,12 @@ app.post("/api/updateStatus", requireRole('ADMIN'), (req, res) => {
 
   const newStatus = (action === 'approve') ? 'Approved' : 'Rejected';
   
-  // 🔥 重點：只更新狀態，不搬移資料
-  const sql = `UPDATE ${table} SET status=?, reject_reason=? WHERE id=? AND status='Pending'`;
+  // 🔥 重點：只更新狀態，不搬移資料；提交者不可審核自己送出的申請
+  const sql = `UPDATE ${table} SET status=?, reject_reason=? WHERE id=? AND status='Pending' AND NOT (submitterCode <=> ?)`;
   
-  db.query(sql, [newStatus, reason || null, id], (err, result) => {
+  db.query(sql, [newStatus, reason || null, id, req.session.user.username], (err, result) => {
     if (err) return res.status(500).json({message: "更新狀態失敗"});
-    if (result.affectedRows === 0) return res.status(409).json({message: "此申請不存在或已審核過"});
+    if (result.affectedRows === 0) return res.status(409).json({message: "此申請不存在、已審核過，或由您本人提交"});
     res.json({ message: action === 'approve' ? "已核准" : "已退回" });
   });
 });
@@ -384,13 +418,13 @@ app.post("/api/resign/submit", requireRole('HR'), (req, res) => {
     
     const sql = `
       INSERT INTO request_resign 
-      (salesCode, name, resignDate, resignReason, company, department, section, ouPath, userDN, status, submitter)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'Pending', ?)
+      (salesCode, name, resignDate, resignReason, company, department, section, ouPath, userDN, status, submitter, submitterCode)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'Pending', ?, ?)
     `;
     const vals = [
       salesCode, name, resignDate, resignReason, 
       info.company, info.department, info.section, info.ouPath, info.userDN, 
-      submitter
+      submitter, req.session.user.username
     ];
     
     db.query(sql, vals, (err) => {
@@ -473,9 +507,14 @@ app.post("/api/permissions/submit", requireLogin, (req, res) => {
     supervisorCode, submitter
   ];
   
-  db.query(sql, vals, (err) => {
-    if (err) { console.error(err); return res.status(500).json({error: "Error"}); }
-    res.json({message: "權限申請已送出，請通知主管簽核"});
+  checkSupervisor(salesCode, supervisorCode, (checkErr, problem) => {
+    if (checkErr) { console.error(checkErr); return res.status(500).json({message: "資料庫查詢錯誤"}); }
+    if (problem) return res.status(400).json({message: problem});
+
+    db.query(sql, vals, (err) => {
+      if (err) { console.error(err); return res.status(500).json({message: "提交失敗"}); }
+      res.json({message: "權限申請已送出，請通知主管簽核"});
+    });
   });
 });
 
@@ -489,13 +528,13 @@ app.get("/api/manager/pending", requireRole('MANAGER'), (req, res) => {
 app.post("/api/manager/review", requireRole('MANAGER'), (req, res) => {
   const { id, action, comment } = req.body;
   const newStatus = action === 'approve' ? 'Pending_IT' : 'Rejected';
-  // 只能審核指定給自己、且尚未簽核的申請單
+  // 只能審核指定給自己、尚未簽核，且申請人不是自己的申請單
   db.query(
-    "UPDATE request_permission SET status=?, manager_status=?, manager_comment=? WHERE id=? AND supervisor_code=? AND status='Pending_Manager'",
-    [newStatus, action === 'approve' ? 'Approved' : 'Rejected', comment, id, req.session.user.username],
+    "UPDATE request_permission SET status=?, manager_status=?, manager_comment=? WHERE id=? AND supervisor_code=? AND salesCode<>? AND status='Pending_Manager'",
+    [newStatus, action === 'approve' ? 'Approved' : 'Rejected', comment, id, req.session.user.username, req.session.user.username],
     (err, result) => {
       if (err) return res.status(500).json({message: "審核失敗"});
-      if (result.affectedRows === 0) return res.status(409).json({message: "此申請不屬於您或已審核過"});
+      if (result.affectedRows === 0) return res.status(409).json({message: "此申請不屬於您、已審核過，或為您本人的申請"});
       res.json({message: "已審核"});
     }
   );

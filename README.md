@@ -20,6 +20,20 @@
 - **入職／離職**：`Pending` → `Approved` / `Rejected` → `Completed`。核准後可手動執行，或由每天 08:00 的排程處理日期已到的申請。
 - **權限申請**：`Pending_Manager` → `Pending_IT` → `Completed` / `Rejected`。權限本身由 IT 於各系統手動設定。
 
+### 審核限制
+
+- 提交者不能審核自己送出的入職、離職申請。管理員自己送單時，需由另一位管理員審核。
+- 主管不能簽核自己的權限申請。
+- 權限申請的主管必須與建檔資料相符。只有建檔主管不存在或已離職時，才能改由其他主管簽核。
+- 系統目前沒有「變更主管」功能，員工調動後需由管理員更新 `request_create.supervisorCode`。
+
+既有資料庫需先補上欄位：
+
+```sql
+ALTER TABLE request_create ADD COLUMN submitterCode varchar(50) DEFAULT NULL AFTER submitter;
+ALTER TABLE request_resign ADD COLUMN submitterCode varchar(50) DEFAULT NULL AFTER submitter;
+```
+
 ## 安裝
 
 需要 Node.js 18 以上、Python 3.8 以上、MySQL 8，以及一台 AD 伺服器。
